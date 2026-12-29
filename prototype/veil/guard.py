@@ -261,7 +261,9 @@ class Guard:
                     if b == len(s) or not word(s[b]):
                         a = starts[bisect.bisect_right(starts, b - 6) - 1]
                         candidates.append((a, b, ix.tails))
-                for a, b, table in sorted(candidates):
+                # head and tail can propose the same span (a value alone on a line):
+                # sort by position only, the Prefixes tables are not orderable
+                for a, b, table in sorted(candidates, key=lambda c: c[:2]):
                     if not 6 <= b - a < ix.longest:
                         continue
                     value = table.owner(s[a:b])
@@ -272,9 +274,16 @@ class Guard:
             for span in detect(s, None, self.veil.vault.is_token):
                 if self.veil.pseudonym_piece(span):
                     continue
-                if not any(a < span.end and span.start < b for a, b, *_ in hits):
-                    tok = self.veil.vault.token_for(span.kind, span.value)
-                    hits.append((span.start, span.end, tok, span.kind, "pattern"))
+                over = [h for h in hits if h[0] < span.end and span.start < h[1]]
+                # A complete pattern hit supersedes partial fragments it contains: a PEM
+                # header line matched as the truncated head of an earlier key must not
+                # ship the rest of the block. Every other hit keeps precedence.
+                if any(h[4] != "partial" or h[0] < span.start or h[1] > span.end for h in over):
+                    continue
+                for h in over:
+                    hits.remove(h)
+                tok = self.veil.vault.token_for(span.kind, span.value)
+                hits.append((span.start, span.end, tok, span.kind, "pattern"))
         if not hits:
             return s
         hits.sort()
