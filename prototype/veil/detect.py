@@ -113,8 +113,15 @@ PATTERNS: list[tuple[str, re.Pattern, object]] = [
     ("secret", re.compile(
         r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|[sr]k_(?:live|test)_[A-Za-z0-9_]{16,}"
         r"|whsec_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}"
-        r"|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+        r"|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20,}"
         r"|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})"), None),
+    # PEM headers start with "-", so the shared \b above only fired when the header was glued
+    # to a word character (x-----BEGIN...), never at line start or after a space/quote. Own
+    # boundary, and the span covers the base64 body through the END footer so the key material
+    # itself is tokenized; a truncated key (no footer) takes the rest of the string with it.
+    ("secret", re.compile(
+        r"(?<![\w-])-----BEGIN [A-Z ]*PRIVATE KEY-----"
+        r"(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|[\s\S]*)"), None),
 ]
 
 
