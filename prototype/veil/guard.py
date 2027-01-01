@@ -272,12 +272,25 @@ class Guard:
             for span in detect(s, None, self.veil.vault.is_token):
                 if self.veil.pseudonym_piece(span):
                     continue
-                if not any(a < span.end and span.start < b for a, b, *_ in hits):
-                    tok = self.veil.vault.token_for(span.kind, span.value)
-                    hits.append((span.start, span.end, tok, span.kind, "pattern"))
+                # Longest span wins, as in detect(): an email is wider than a seeded username
+                # or surname inside it, so the pattern hit replaces those hits instead of
+                # being dropped for overlapping them (which would send the rest of the address).
+                overlap = [h for h in hits if h[0] < span.end and span.start < h[1]]
+                if any(h[0] < span.start or h[1] > span.end or h[1] - h[0] == span.end - span.start
+                       for h in overlap):
+                    continue  # reaches past the span, or covers it exactly: that hit keeps its place
+                hits = [h for h in hits if h not in overlap]
+                tok = self.veil.vault.token_for(span.kind, span.value)
+                hits.append((span.start, span.end, tok, span.kind, "pattern"))
         if not hits:
             return s
-        hits.sort()
+        # Same rule between the collected hits (a seeded username vs the email the redactor
+        # already tokenized elsewhere, which the found index also matches): widest first.
+        kept: list[tuple[int, int, str, str, str]] = []
+        for h in sorted(hits, key=lambda h: (h[0] - h[1], h[0])):
+            if not any(a < h[1] and h[0] < b for a, b, *_ in kept):
+                kept.append(h)
+        hits = sorted(kept)
         out, pos = [], 0
         for start, end, repl, kind, form in hits:
             findings.append(Finding(path, kind, form, repl, repaired=not frozen, allowed=frozen))
