@@ -144,3 +144,25 @@ def test_byte_cut_mid_character_is_still_a_truncation(veil):
         sent, _ = Guard(veil).enforce(redact_request(veil, body))
         out = sent["messages"][0]["content"][0]["content"]
         assert "Leonie K" not in out, out
+
+
+# Issue #7: the guard used to drop a pattern-detected email as soon as it touched a seeded
+# value inside it, so only the seeded fragment was replaced and the rest of the address
+# went out. detect() keeps the longest span; the guard must too.
+@pytest.mark.parametrize("seeded, kind, leftover", [
+    ("alice", "username", "jones"),       # prefix of the address
+    ("jones", "last_name", "alice"),      # suffix of the address
+])
+@pytest.mark.parametrize("tokenized_elsewhere", [False, True])
+def test_email_match_wins_over_a_seeded_value_inside_it(seeded, kind, leftover, tokenized_elsewhere):
+    known = KnownValues()
+    known.add(seeded, kind, "p1")
+    v = Veil(Vault(":memory:", b"g"), known)
+    if tokenized_elsewhere:  # the redactor already saw the address, so it is a found value too
+        v.redact("alice.jones@corp.com")
+    body = {"messages": [{"role": "user", "content": "Please email alice.jones@corp.com about it"}]}
+    fixed, findings = Guard(v).enforce(body)
+    email_token = v.redact("alice.jones@corp.com")
+    assert fixed["messages"][0]["content"] == f"Please email {email_token} about it"
+    assert (findings[0].kind, findings[0].repaired, findings[0].allowed) == ("email", True, False)
+    assert [f.form for f in findings] == ["plain" if tokenized_elsewhere else "pattern"]
