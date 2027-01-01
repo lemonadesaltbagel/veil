@@ -291,3 +291,50 @@ def test_a_fragment_of_a_phone_pseudonym_never_becomes_a_new_value():
     seeded = KnownValues(); seeded.add("+1 650-555-0199", "phone", "c:9")   # a real (sample) value in that range
     v2 = Veil(Vault(":memory:", b"s"), seeded)
     assert "650-555-0199" not in v2.redact("ticket for +1 650-555-0199")    # seeded: still matched exactly
+
+
+# -- proxy._accumulate -----------------------------------------------------
+
+
+def test_accumulate_server_tool_use_input_json_delta():
+    from veil.proxy import _accumulate
+
+    view = {"content": [], "usage": {}, "stop_reason": None, "model": None}
+    events = [
+        {"type": "content_block_start", "index": 0,
+         "content_block": {"type": "server_tool_use", "name": "web_search", "id": "srvtoolu_test", "input": {}}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": '{"que'}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": 'ry": "weather"}'}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Sunny."}},
+        {"type": "content_block_stop", "index": 1},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}},
+        {"type": "message_stop"},
+    ]
+    for ev in events:
+        _accumulate(view, ev)
+
+    assert view["content"][0]["input"] == {"query": "weather"}
+    assert view["content"][0]["type"] == "server_tool_use"
+    assert view["content"][1]["text"] == "Sunny."
+    assert view["stop_reason"] == "end_turn"
+    assert "_json" not in view["content"][0]
+
+
+def test_accumulate_truncated_json_falls_back_to_unparsed():
+    from veil.proxy import _accumulate
+
+    view = {"content": [], "usage": {}, "stop_reason": None, "model": None}
+    events = [
+        {"type": "content_block_start", "index": 0,
+         "content_block": {"type": "tool_use", "name": "lookup", "id": "toolu_test", "input": {}}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": '{"query": "wea'}},
+        {"type": "content_block_stop", "index": 0},
+    ]
+    for ev in events:
+        _accumulate(view, ev)
+
+    assert view["content"][0]["input"] == {"_unparsed": '{"query": "wea'}
+    assert "_json" not in view["content"][0]

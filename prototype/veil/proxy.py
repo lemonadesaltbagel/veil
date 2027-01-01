@@ -376,16 +376,17 @@ def _accumulate(view: dict, ev: dict) -> None:
         if d.get("type") == "text_delta":
             cb["text"] = cb.get("text", "") + d["text"]
         elif d.get("type") == "input_json_delta":
-            cb["_json"] += d.get("partial_json", "")
+            cb["_json"] = cb.get("_json", "") + d.get("partial_json", "")
         elif d.get("type") == "thinking_delta":
             cb["thinking"] = cb.get("thinking", "") + d["thinking"]
     elif t == "content_block_stop" and view["content"]:
         cb = view["content"][-1]
         if "_json" in cb:
+            raw = cb.pop("_json")
             try:
-                cb["input"] = json.loads(cb.pop("_json") or "{}")
+                cb["input"] = json.loads(raw or "{}")
             except json.JSONDecodeError:
-                cb["input"] = {"_unparsed": cb.pop("_json")}
+                cb["input"] = {"_unparsed": raw}
     elif t == "message_delta":
         view["stop_reason"] = ev.get("delta", {}).get("stop_reason")
         view["usage"].update(ev.get("usage") or {})
